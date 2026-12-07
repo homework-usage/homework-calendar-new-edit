@@ -45,15 +45,22 @@ border-radius: var(--radius);
 box-shadow: var(--shadow);
 padding: 36px 28px;
 text-align:center;
-max-width: 400px;
+max-width: 420px;
 width: 100%;
 }
 #authOverlay h2{ margin:0 0 10px; font-size:20px; }
-#authOverlay p{ color:var(--muted); font-size:14px; margin:0 0 22px; line-height:1.4; }
+#authOverlay p{ color:var(--muted); font-size:14px; margin:0 0 18px; line-height:1.4; }
+#authErrorMsg{
+color: var(--danger);
+font-size: 13px;
+margin-top: 12px;
+line-height: 1.4;
+display: none;
+}
 
 .app{
 width: min(1100px, 100%);
-display:none; /* Hidden until Google login succeeds */
+display:none;
 gap:14px;
 grid-template-columns: 1fr;
 }
@@ -375,6 +382,7 @@ color: var(--muted);
 <button id="googleLoginBtn" class="btn-accent" style="padding:12px 18px; font-size:14px; width:100%;">
 Sign in with Google
 </button>
+<div id="authErrorMsg"></div>
 </div>
 
 <!-- MAIN CALENDAR APP -->
@@ -489,34 +497,60 @@ const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_
 
 let data = {};
 
+function showAuthError(msg) {
+  const errEl = document.getElementById("authErrorMsg");
+  errEl.textContent = msg;
+  errEl.style.display = "block";
+}
+
+function handleSession(session) {
+  const authOverlay = document.getElementById("authOverlay");
+  const appContent = document.getElementById("appContent");
+  if (session && session.user) {
+    authOverlay.style.display = "none";
+    appContent.style.display = "grid";
+    document.getElementById("userEmailLabel").textContent = session.user.email;
+    loadData();
+  } else {
+    authOverlay.style.display = "flex";
+    appContent.style.display = "none";
+  }
+}
+
+// Warn immediately if opened via file:// instead of http:// or https://
+if (window.location.protocol === "file:") {
+  showAuthError("Error: Google Sign-In does not work when opening a file directly (file://). Please host this file on GitHub Pages or run a local web server (http://localhost).");
+}
+
 // ===== Google Authentication Flow =====
 document.getElementById("googleLoginBtn").addEventListener("click", async () => {
-const { error } = await supabaseClient.auth.signInWithOAuth({
-provider: "google",
-options: {
-redirectTo: window.location.origin + window.location.pathname
-}
-});
-if (error) alert("Google Login failed: " + error.message);
+  if (window.location.protocol === "file:") {
+    alert("Please open this page over http://localhost or https:// (not file://) for Google Sign-In to work.");
+    return;
+  }
+
+  const redirectUrl = window.location.origin + window.location.pathname;
+  const { error } = await supabaseClient.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo: redirectUrl
+    }
+  });
+  if (error) showAuthError("Google Login failed: " + error.message);
 });
 
 document.getElementById("logoutBtn").addEventListener("click", async () => {
-await supabaseClient.auth.signOut();
-window.location.reload();
+  await supabaseClient.auth.signOut();
+  window.location.reload();
 });
 
-supabaseClient.auth.onAuthStateChange((event, session) => {
-const authOverlay = document.getElementById("authOverlay");
-const appContent = document.getElementById("appContent");
-if (session && session.user) {
-authOverlay.style.display = "none";
-appContent.style.display = "grid";
-document.getElementById("userEmailLabel").textContent = session.user.email;
-loadData();
-} else {
-authOverlay.style.display = "flex";
-appContent.style.display = "none";
-}
+// Check session on initial load AND listen for login changes
+supabaseClient.auth.getSession().then(({ data: { session } }) => {
+  handleSession(session);
+});
+
+supabaseClient.auth.onAuthStateChange((_event, session) => {
+  handleSession(session);
 });
 
 // ===== Cloud Sync Functions (Supabase) =====
