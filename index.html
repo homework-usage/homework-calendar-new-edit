@@ -3,8 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Daily Homework + News Calendar (Admin)</title>
-<!-- Supabase JS SDK -->
+<title>Daily Homework + News Calendar (Edit)</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 :root{
@@ -28,39 +27,14 @@ background: radial-gradient(1200px 800px at 20% 10%, #1b2a66 0%, var(--bg) 60%);
 color:var(--text);
 display:flex;
 justify-content:center;
-align-items:center;
+align-items:flex-start;
 min-height:100vh;
 padding:18px;
 }
 
-/* Google Auth Screen */
-#authOverlay{
-display:flex;
-flex-direction:column;
-align-items:center;
-justify-content:center;
-background: rgba(18,26,51,.95);
-border:1px solid var(--border);
-border-radius: var(--radius);
-box-shadow: var(--shadow);
-padding: 36px 28px;
-text-align:center;
-max-width: 420px;
-width: 100%;
-}
-#authOverlay h2{ margin:0 0 10px; font-size:20px; }
-#authOverlay p{ color:var(--muted); font-size:14px; margin:0 0 18px; line-height:1.4; }
-#authErrorMsg{
-color: var(--danger);
-font-size: 13px;
-margin-top: 12px;
-line-height: 1.4;
-display: none;
-}
-
 .app{
 width: min(1100px, 100%);
-display:none;
+display:grid;
 gap:14px;
 grid-template-columns: 1fr;
 }
@@ -200,9 +174,7 @@ background: rgba(255,255,255,.07);
 border-color: rgba(255,255,255,.18);
 transform: translateY(-1px);
 }
-.day.muted{
-opacity:.45;
-}
+.day.muted{ opacity:.45; }
 .day.selected{
 border-color: rgba(110,168,254,.65);
 background: rgba(110,168,254,.14);
@@ -235,9 +207,7 @@ white-space:nowrap;
 .pill.home{ color:#bfe5ff; border-color: rgba(110,168,254,.35); background: rgba(110,168,254,.10); }
 .pill.news{ color:#bffde7; border-color: rgba(124,246,200,.35); background: rgba(124,246,200,.10); }
 
-.content{
-padding:12px 14px 14px;
-}
+.content{ padding:12px 14px 14px; }
 .section{
 border:1px solid var(--border);
 border-radius: var(--radius);
@@ -291,7 +261,7 @@ gap:8px;
 align-items:center;
 margin:10px 0 6px;
 }
-.form-row textarea, .form-row input{
+.form-row textarea{
 width:100%;
 background: rgba(255,255,255,.05);
 border:1px solid var(--border);
@@ -300,8 +270,9 @@ color:var(--text);
 padding:10px 10px;
 outline:none;
 font-size:14px;
+min-height:44px;
+resize:vertical;
 }
-.form-row textarea{ min-height:44px; resize:vertical; }
 .form-row .smallhint{
 grid-column: 1 / -1;
 color:var(--muted);
@@ -375,24 +346,11 @@ color: var(--muted);
 </head>
 <body>
 
-<!-- GOOGLE SIGN-IN OVERLAY -->
-<div id="authOverlay">
-<h2>Admin Login Required</h2>
-<p>Sign in with your Google account to add or edit calendar homework and news.</p>
-<button id="googleLoginBtn" class="btn-accent" style="padding:12px 18px; font-size:14px; width:100%;">
-Sign in with Google
-</button>
-<div id="authErrorMsg"></div>
-</div>
-
-<!-- MAIN CALENDAR APP -->
-<div class="app" id="appContent">
+<div class="app">
 <header>
-<h1>Daily Homework + News Calendar</h1>
+<h1>Daily Homework + News Calendar (Edit Mode)</h1>
 <div class="meta">
-<span id="userEmailLabel" class="kbd">—</span>
-<button id="logoutBtn" style="padding:4px 8px; font-size:11px; margin-left:6px;">Sign Out</button>
-<div style="margin-top:4px;">Status: <span id="syncStatus" class="kbd">Syncing...</span></div>
+Status: <span id="syncStatus" class="kbd">Syncing...</span>
 </div>
 </header>
 
@@ -490,70 +448,12 @@ Storage: <span class="kbd">Supabase Cloud</span>
 </div>
 
 <script>
-// ===== Supabase Cloud Configuration =====
 const SUPABASE_URL = "https://hyqcygzoeouyxlkrzuwn.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_RQxAe66E8cRnSwSIkB7yVg_h5yVsZEk";
 const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
 let data = {};
 
-function showAuthError(msg) {
-  const errEl = document.getElementById("authErrorMsg");
-  errEl.textContent = msg;
-  errEl.style.display = "block";
-}
-
-function handleSession(session) {
-  const authOverlay = document.getElementById("authOverlay");
-  const appContent = document.getElementById("appContent");
-  if (session && session.user) {
-    authOverlay.style.display = "none";
-    appContent.style.display = "grid";
-    document.getElementById("userEmailLabel").textContent = session.user.email;
-    loadData();
-  } else {
-    authOverlay.style.display = "flex";
-    appContent.style.display = "none";
-  }
-}
-
-// Warn immediately if opened via file:// instead of http:// or https://
-if (window.location.protocol === "file:") {
-  showAuthError("Error: Google Sign-In does not work when opening a file directly (file://). Please host this file on GitHub Pages or run a local web server (http://localhost).");
-}
-
-// ===== Google Authentication Flow =====
-document.getElementById("googleLoginBtn").addEventListener("click", async () => {
-  if (window.location.protocol === "file:") {
-    alert("Please open this page over http://localhost or https:// (not file://) for Google Sign-In to work.");
-    return;
-  }
-
-  const redirectUrl = window.location.origin + window.location.pathname;
-  const { error } = await supabaseClient.auth.signInWithOAuth({
-    provider: "google",
-    options: {
-      redirectTo: redirectUrl
-    }
-  });
-  if (error) showAuthError("Google Login failed: " + error.message);
-});
-
-document.getElementById("logoutBtn").addEventListener("click", async () => {
-  await supabaseClient.auth.signOut();
-  window.location.reload();
-});
-
-// Check session on initial load AND listen for login changes
-supabaseClient.auth.getSession().then(({ data: { session } }) => {
-  handleSession(session);
-});
-
-supabaseClient.auth.onAuthStateChange((_event, session) => {
-  handleSession(session);
-});
-
-// ===== Cloud Sync Functions (Supabase) =====
 async function loadData(){
 const statusEl = document.getElementById("syncStatus");
 if(statusEl) statusEl.textContent = "Syncing...";
@@ -590,12 +490,11 @@ if (error) throw error;
 if(statusEl) statusEl.textContent = "Saved to Cloud";
 }catch(e){
 console.error("Cloud save failed", e);
-if(statusEl) statusEl.textContent = "Permission Denied / Error";
-alert("Could not save changes. Make sure you are signed in with the authorized admin Google account.");
+if(statusEl) statusEl.textContent = "Save Error";
+alert("Could not save changes. Make sure you ran the SQL policy in Supabase.");
 }
 }
 
-// ===== Date helpers =====
 function pad2(n){ return String(n).padStart(2,"0"); }
 function toISODate(d){
 return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
@@ -603,20 +502,14 @@ return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
 function sameDay(a, b){
 return a.getFullYear()===b.getFullYear() && a.getMonth()===b.getMonth() && a.getDate()===b.getDate();
 }
-
-function startOfMonth(d){
-return new Date(d.getFullYear(), d.getMonth(), 1);
-}
-function endOfMonth(d){
-return new Date(d.getFullYear(), d.getMonth()+1, 0);
-}
+function startOfMonth(d){ return new Date(d.getFullYear(), d.getMonth(), 1); }
+function endOfMonth(d){ return new Date(d.getFullYear(), d.getMonth()+1, 0); }
 function addDays(d, n){
 const x = new Date(d);
 x.setDate(x.getDate() + n);
 return x;
 }
 
-// ===== UI elements =====
 const monthTitle = document.getElementById("monthTitle");
 const daysGrid = document.getElementById("daysGrid");
 const prevBtn = document.getElementById("prevBtn");
@@ -639,19 +532,15 @@ const newsInput = document.getElementById("newsInput");
 const addHomeBtn = document.getElementById("addHomeBtn");
 const addNewsBtn = document.getElementById("addNewsBtn");
 const clearDayBtn = document.getElementById("clearDayBtn");
-
 const rangeHint = document.getElementById("rangeHint");
 
-// Export/Import
 const exportBtn = document.getElementById("exportBtn");
 const importBtn = document.getElementById("importBtn");
 const importFile = document.getElementById("importFile");
 
-// ===== State =====
 let viewMonth = new Date();
 let selectedDate = new Date();
 
-// ===== Rendering =====
 function getDayRecord(iso){
 if(!data[iso]){
 data[iso] = { homework: [], news: [] };
@@ -669,7 +558,6 @@ return d.toLocaleDateString(undefined, { weekday:"long", year:"numeric", month:"
 function renderMonth(){
 const sm = startOfMonth(viewMonth);
 const em = endOfMonth(viewMonth);
-
 monthTitle.textContent = viewMonth.toLocaleDateString(undefined, { month:"long", year:"numeric" });
 
 const gridStart = addDays(sm, -sm.getDay());
@@ -677,7 +565,6 @@ const gridEnd = addDays(em, (6 - em.getDay()));
 rangeHint.textContent = `Showing ${gridStart.toLocaleDateString()} – ${gridEnd.toLocaleDateString()}`;
 
 daysGrid.innerHTML = "";
-
 const totalCells = 42;
 for(let i=0;i<totalCells;i++){
 const cellDate = addDays(gridStart, i);
@@ -688,8 +575,7 @@ const newsCount = (record.news || []).length;
 
 const cell = document.createElement("div");
 cell.className = "day";
-const inMonth = cellDate.getMonth() === viewMonth.getMonth();
-if(!inMonth) cell.classList.add("muted");
+if(cellDate.getMonth() !== viewMonth.getMonth()) cell.classList.add("muted");
 if(sameDay(cellDate, selectedDate)) cell.classList.add("selected");
 
 cell.setAttribute("role","button");
@@ -740,9 +626,7 @@ daysGrid.appendChild(cell);
 
 function renderList(listEl, items, badgeSetter){
 listEl.innerHTML = "";
-if(items.length === 0){
-return false;
-}
+if(items.length === 0) return false;
 
 for(const item of items){
 const row = document.createElement("div");
@@ -779,13 +663,10 @@ await saveDay(iso);
 
 right.appendChild(tag);
 right.appendChild(del);
-
 row.appendChild(text);
 row.appendChild(right);
-
 listEl.appendChild(row);
 }
-
 return true;
 }
 
@@ -799,24 +680,17 @@ selectedDateISO.textContent = `ISO: ${iso}`;
 const now = new Date();
 todayBadge.textContent = sameDay(selectedDate, now) ? " Today" : "";
 
-// Homework
 homeCountBadge.textContent = `${rec.homework.length} item${rec.homework.length===1?"":"s"}`;
 const hasHome = renderList(homeList, rec.homework, "home");
 homeEmpty.style.display = hasHome ? "none" : "block";
 
-// News
 newsCountBadge.textContent = `${rec.news.length} item${rec.news.length===1?"":"s"}`;
 const hasNews = renderList(newsList, rec.news, "news");
 newsEmpty.style.display = hasNews ? "none" : "block";
 }
 
-// ===== Add items =====
 function splitToItems(text){
-const lines = text
-.split(/\r?\n/)
-.map(s => s.trim())
-.filter(Boolean);
-return lines.length ? lines : [];
+return text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
 }
 
 function uid(){
@@ -826,13 +700,11 @@ return Math.random().toString(16).slice(2) + "-" + Date.now().toString(16);
 async function addHomework(){
 const raw = homeInput.value.trim();
 if(!raw) return;
-
 const items = splitToItems(raw);
 if(items.length === 0) return;
 
 const iso = toISODate(selectedDate);
 const rec = getDayRecord(iso);
-
 const ts = Date.now();
 for(const text of items){
 rec.homework.push({ id: uid(), text, ts });
@@ -847,13 +719,11 @@ await saveDay(iso);
 async function addNews(){
 const raw = newsInput.value.trim();
 if(!raw) return;
-
 const items = splitToItems(raw);
 if(items.length === 0) return;
 
 const iso = toISODate(selectedDate);
 const rec = getDayRecord(iso);
-
 const ts = Date.now();
 for(const text of items){
 rec.news.push({ id: uid(), text, ts });
@@ -876,7 +746,6 @@ renderMonth();
 await saveDay(iso);
 }
 
-// ===== Navigation buttons =====
 prevBtn.addEventListener("click", ()=>{
 viewMonth = new Date(viewMonth.getFullYear(), viewMonth.getMonth()-1, 1);
 renderMonth();
@@ -893,7 +762,6 @@ updateSelectedPanel();
 renderMonth();
 });
 
-// ===== Add handlers =====
 addHomeBtn.addEventListener("click", addHomework);
 addNewsBtn.addEventListener("click", addNews);
 
@@ -907,26 +775,18 @@ addFn();
 }
 bindEnterToAdd(homeInput, addHomework);
 bindEnterToAdd(newsInput, addNews);
-
 clearDayBtn.addEventListener("click", clearDay);
 
-// ===== Export / Import =====
 exportBtn.addEventListener("click", ()=>{
-const payload = {
-version: 1,
-exportedAt: new Date().toISOString(),
-data
-};
+const payload = { version: 1, exportedAt: new Date().toISOString(), data };
 const blob = new Blob([JSON.stringify(payload, null, 2)], {type:"application/json"});
 const url = URL.createObjectURL(blob);
-
 const a = document.createElement("a");
 a.href = url;
 a.download = "daily-calendar-homework-news.json";
 document.body.appendChild(a);
 a.click();
 a.remove();
-
 URL.revokeObjectURL(url);
 });
 
@@ -935,11 +795,9 @@ importBtn.addEventListener("click", ()=> importFile.click());
 importFile.addEventListener("change", async ()=>{
 const file = importFile.files && importFile.files[0];
 if(!file) return;
-
 try{
 const text = await file.text();
 const parsed = JSON.parse(text);
-
 if(!parsed || typeof parsed !== "object" || !parsed.data){
 alert("Invalid file format.");
 return;
@@ -967,10 +825,11 @@ importFile.value = "";
 }
 });
 
-// ===== Initial date setup =====
+// Initialize immediately on load
 selectedDate = new Date();
 selectedDate = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate());
 viewMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1);
+loadData();
 </script>
 </body>
 </html>
