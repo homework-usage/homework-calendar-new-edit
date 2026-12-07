@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Daily Homework + News Calendar</title>
+<title>Daily Homework + News Calendar (Admin)</title>
+<!-- Supabase JS SDK -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 :root{
 --bg:#0b1020;
@@ -26,11 +28,32 @@ background: radial-gradient(1200px 800px at 20% 10%, #1b2a66 0%, var(--bg) 60%);
 color:var(--text);
 display:flex;
 justify-content:center;
+align-items:center;
+min-height:100vh;
 padding:18px;
 }
+
+/* Google Auth Screen */
+#authOverlay{
+display:flex;
+flex-direction:column;
+align-items:center;
+justify-content:center;
+background: rgba(18,26,51,.95);
+border:1px solid var(--border);
+border-radius: var(--radius);
+box-shadow: var(--shadow);
+padding: 36px 28px;
+text-align:center;
+max-width: 400px;
+width: 100%;
+}
+#authOverlay h2{ margin:0 0 10px; font-size:20px; }
+#authOverlay p{ color:var(--muted); font-size:14px; margin:0 0 22px; line-height:1.4; }
+
 .app{
 width: min(1100px, 100%);
-display:grid;
+display:none; /* Hidden until Google login succeeds */
 gap:14px;
 grid-template-columns: 1fr;
 }
@@ -44,6 +67,7 @@ display:flex;
 align-items:center;
 justify-content:space-between;
 gap:10px;
+flex-wrap:wrap;
 }
 header h1{
 font-size: 16px;
@@ -228,7 +252,7 @@ padding:3px 8px;
 border-radius:999px;
 border:1px solid var(--border);
 color:var(--muted);
-background: rgba(255,255,254,.04);
+background: rgba(255,255,255,.04);
 }
 
 .date-box{
@@ -340,19 +364,26 @@ border:1px solid var(--border);
 background: rgba(255,255,255,.04);
 color: var(--muted);
 }
-
-/* Hide admin elements when in view-only mode */
-body:not(.is-admin) .admin-only {
-display: none !important;
-}
 </style>
 </head>
 <body>
-<div class="app">
+
+<!-- GOOGLE SIGN-IN OVERLAY -->
+<div id="authOverlay">
+<h2>Admin Login Required</h2>
+<p>Sign in with your Google account to add or edit calendar homework and news.</p>
+<button id="googleLoginBtn" class="btn-accent" style="padding:12px 18px; font-size:14px; width:100%;">
+Sign in with Google
+</button>
+</div>
+
+<!-- MAIN CALENDAR APP -->
+<div class="app" id="appContent">
 <header>
 <h1>Daily Homework + News Calendar</h1>
 <div class="meta">
-<span id="roleLabel">View Mode</span>
+<span id="userEmailLabel" class="kbd">—</span>
+<button id="logoutBtn" style="padding:4px 8px; font-size:11px; margin-left:6px;">Sign Out</button>
 <div style="margin-top:4px;">Status: <span id="syncStatus" class="kbd">Syncing...</span></div>
 </div>
 </header>
@@ -388,7 +419,7 @@ display: none !important;
 <div class="hd">
 <div class="title">For selected day</div>
 <div class="controls">
-<button id="clearDayBtn" class="btn-danger admin-only" title="Remove all homework & news for this day">
+<button id="clearDayBtn" class="btn-danger" title="Remove all homework & news for this day">
 Clear day
 </button>
 </div>
@@ -409,7 +440,7 @@ Homework
 <span class="badge" id="homeCountBadge">0 items</span>
 </h2>
 
-<div class="form-row admin-only">
+<div class="form-row">
 <textarea id="homeInput" placeholder="Add homework (e.g., Math worksheet #3)" maxlength="500"></textarea>
 <button id="addHomeBtn" class="btn-accent">Add</button>
 <div class="smallhint">Each line you enter becomes one homework item.</div>
@@ -425,7 +456,7 @@ News
 <span class="badge" id="newsCountBadge">0 items</span>
 </h2>
 
-<div class="form-row admin-only">
+<div class="form-row">
 <textarea id="newsInput" placeholder="Add news (e.g., Team meeting moved to 4pm)" maxlength="500"></textarea>
 <button id="addNewsBtn" class="btn-accent">Add</button>
 <div class="smallhint">Useful for class announcements or anything time-sensitive.</div>
@@ -437,9 +468,9 @@ News
 
 <div class="footer-actions">
 <div class="selected-sub">
-Storage: <span class="kbd">Shared Cloud (JSONBin)</span>
+Storage: <span class="kbd">Supabase Cloud</span>
 </div>
-<div class="admin-only">
+<div>
 <button id="exportBtn" title="Export your calendar data as a JSON file">Export JSON</button>
 <button id="importBtn" title="Import calendar data from a JSON file">Import JSON</button>
 <input id="importFile" type="file" accept="application/json" style="display:none" />
@@ -451,97 +482,82 @@ Storage: <span class="kbd">Shared Cloud (JSONBin)</span>
 </div>
 
 <script>
-// ===== Check Admin Mode =====
-const urlParams = new URLSearchParams(window.location.search);
-const isAdmin = urlParams.get('admin') === 'true';
-
-if (isAdmin) {
-document.body.classList.add('is-admin');
-document.getElementById('roleLabel').textContent = 'Admin Mode';
-}
-
-// ===== JSONBin Cloud Configuration =====
-const BIN_ID = "6a96ab73f5f4af5e295bf190";
-const READ_KEY = "$2a$10$EL0Df7k/13C5o23MbErOrO2KhSVAaPxGU0gvQURXBbkCM.hs.Bi5a";
-const MASTER_KEY = "$2a$10$2.7amrsHrEnf4SnxV0CFf.oy7WFxSU8wuLhFE7KvZwVA.8T01NQ5O"; 
-
-// ===== Optional Real-Time Webhook Alert =====
-// Replace with your Discord/Slack Webhook URL to get live push notifications
-const WEBHOOK_URL = "";
+// ===== Supabase Cloud Configuration =====
+const SUPABASE_URL = "https://hyqcygzoeouyxlkrzuwn.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_RQxAe66E8cRnSwSIkB7yVg_h5yVsZEk";
+const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
 let data = {};
 
-// ===== Logging Helper =====
-async function logUserAction(actionType, details = {}) {
-  const logData = {
-    timestamp: new Date().toISOString(),
-    action: actionType,
-    pageUrl: window.location.href, // Captures full URL + query parameters
-    isAdminMode: isAdmin,
-    userAgent: navigator.userAgent,
-    details: details
-  };
-
-  // Log to browser console
-  console.log("[AUDIT LOG]:", logData);
-
-  // Optional: Send to external Webhook
-  if (WEBHOOK_URL && WEBHOOK_URL.startsWith("http")) {
-    try {
-      await fetch(WEBHOOK_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          content: `🚨 **Calendar Action Logged**\n` +
-                   `**Action:** ${actionType}\n` +
-                   `**URL Used:** \`${logData.pageUrl}\`\n` +
-                   `**Role:** ${isAdmin ? "Admin" : "Standard User"}\n` +
-                   `**Details:** \`\`\`json\n${JSON.stringify(details, null, 2)}\n\`\`\``
-        })
-      });
-    } catch (e) {
-      console.error("Failed to send webhook log", e);
-    }
-  }
+// ===== Google Authentication Flow =====
+document.getElementById("googleLoginBtn").addEventListener("click", async () => {
+const { error } = await supabaseClient.auth.signInWithOAuth({
+provider: "google",
+options: {
+redirectTo: window.location.origin + window.location.pathname
 }
+});
+if (error) alert("Google Login failed: " + error.message);
+});
 
-// ===== Cloud Sync Functions =====
+document.getElementById("logoutBtn").addEventListener("click", async () => {
+await supabaseClient.auth.signOut();
+window.location.reload();
+});
+
+supabaseClient.auth.onAuthStateChange((event, session) => {
+const authOverlay = document.getElementById("authOverlay");
+const appContent = document.getElementById("appContent");
+if (session && session.user) {
+authOverlay.style.display = "none";
+appContent.style.display = "grid";
+document.getElementById("userEmailLabel").textContent = session.user.email;
+loadData();
+} else {
+authOverlay.style.display = "flex";
+appContent.style.display = "none";
+}
+});
+
+// ===== Cloud Sync Functions (Supabase) =====
 async function loadData(){
 const statusEl = document.getElementById("syncStatus");
 if(statusEl) statusEl.textContent = "Syncing...";
 try {
-const res = await fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}/latest`, {
-headers: { "X-Access-Key": READ_KEY }
-});
-const result = await res.json();
-data = result.record || {};
+const { data: rows, error } = await supabaseClient
+.from("calendar_days")
+.select("date_iso, payload");
+
+if (error) throw error;
+
+data = {};
+for (const row of (rows || [])) {
+data[row.date_iso] = row.payload || { homework: [], news: [] };
+}
 if(statusEl) statusEl.textContent = "Live Connected";
 }catch(e){
 console.error("Cloud load failed", e);
-if(statusEl) statusEl.textContent = "Offline Mode";
+if(statusEl) statusEl.textContent = "Offline / Error";
 }
 updateSelectedPanel();
 renderMonth();
 }
 
-async function saveData(){
-if (!isAdmin) return;
-
+async function saveDay(iso){
 const statusEl = document.getElementById("syncStatus");
 if(statusEl) statusEl.textContent = "Saving...";
 try {
-await fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}`, {
-method: "PUT",
-headers: {
-"Content-Type": "application/json",
-"X-Master-Key": MASTER_KEY
-},
-body: JSON.stringify(data)
-});
+const rec = getDayRecord(iso);
+const { error } = await supabaseClient
+.from("calendar_days")
+.upsert({ date_iso: iso, payload: rec }, { onConflict: "date_iso" });
+
+if (error) throw error;
 if(statusEl) statusEl.textContent = "Saved to Cloud";
 }catch(e){
 console.error("Cloud save failed", e);
-if(statusEl) statusEl.textContent = "Error Saving";
+if(statusEl) statusEl.textContent = "Permission Denied / Error";
+alert("Could not save changes. Make sure you are signed in with the authorized admin Google account.");
 }
 }
 
@@ -675,6 +691,15 @@ updateSelectedPanel();
 renderMonth();
 });
 
+cell.addEventListener("keydown", (e)=>{
+if(e.key === "Enter" || e.key === " "){
+e.preventDefault();
+selectedDate = cellDate;
+updateSelectedPanel();
+renderMonth();
+}
+});
+
 daysGrid.appendChild(cell);
 }
 }
@@ -700,10 +725,6 @@ const tag = document.createElement("div");
 tag.className = "tag";
 tag.textContent = new Date(item.ts).toLocaleTimeString(undefined, { hour:"2-digit", minute:"2-digit" });
 
-right.appendChild(tag);
-
-// Only show delete button to Admin
-if (isAdmin) {
 const del = document.createElement("button");
 del.className = "btn-danger";
 del.textContent = "Delete";
@@ -714,17 +735,16 @@ const rec = getDayRecord(iso);
 
 if(badgeSetter === "home"){
 rec.homework = rec.homework.filter(x => x.id !== item.id);
-await logUserAction("DELETE_SINGLE_HOMEWORK", { selectedDate: iso, deletedItem: item });
 }else{
 rec.news = rec.news.filter(x => x.id !== item.id);
-await logUserAction("DELETE_SINGLE_NEWS", { selectedDate: iso, deletedItem: item });
 }
 updateSelectedPanel();
 renderMonth();
-await saveData();
+await saveDay(iso);
 });
+
+right.appendChild(tag);
 right.appendChild(del);
-}
 
 row.appendChild(text);
 row.appendChild(right);
@@ -784,16 +804,10 @@ for(const text of items){
 rec.homework.push({ id: uid(), text, ts });
 }
 
-// --- LOG ADD ACTION ---
-await logUserAction("ADD_HOMEWORK", {
-  selectedDate: iso,
-  messagesInputted: items
-});
-
 homeInput.value = "";
 updateSelectedPanel();
 renderMonth();
-await saveData();
+await saveDay(iso);
 }
 
 async function addNews(){
@@ -811,49 +825,21 @@ for(const text of items){
 rec.news.push({ id: uid(), text, ts });
 }
 
-// --- LOG ADD ACTION ---
-await logUserAction("ADD_NEWS", {
-  selectedDate: iso,
-  messagesInputted: items
-});
-
 newsInput.value = "";
 updateSelectedPanel();
 renderMonth();
-await saveData();
+await saveDay(iso);
 }
 
 async function clearDay(){
-const iso = toISODate(selectedDate);
-const itemsBeingCleared = {
-  homework: data[iso]?.homework || [],
-  news: data[iso]?.news || []
-};
-
-// Log clear attempt
-await logUserAction("CLEAR_DAY_ATTEMPT", {
-  selectedDate: iso,
-  itemsTargetedCount: itemsBeingCleared.homework.length + itemsBeingCleared.news.length
-});
-
 const ok = confirm("Clear ALL homework and news for this day?");
-if(!ok) {
-  // Log cancellation
-  await logUserAction("CLEAR_DAY_CANCELLED", { selectedDate: iso });
-  return;
-}
+if(!ok) return;
 
+const iso = toISODate(selectedDate);
 data[iso] = { homework: [], news: [] };
-
-// Log successful wipe
-await logUserAction("CLEAR_DAY_SUCCESS", {
-  selectedDate: iso,
-  clearedItems: itemsBeingCleared
-});
-
 updateSelectedPanel();
 renderMonth();
-await saveData();
+await saveDay(iso);
 }
 
 // ===== Navigation buttons =====
@@ -892,7 +878,6 @@ clearDayBtn.addEventListener("click", clearDay);
 
 // ===== Export / Import =====
 exportBtn.addEventListener("click", ()=>{
-logUserAction("EXPORT_DATA_JSON");
 const payload = {
 version: 1,
 exportedAt: new Date().toISOString(),
@@ -926,29 +911,32 @@ alert("Invalid file format.");
 return;
 }
 data = { ...data, ...parsed.data };
-await logUserAction("IMPORT_DATA_JSON", { fileName: file.name });
 updateSelectedPanel();
 renderMonth();
-await saveData();
+
+const rowsToUpsert = Object.entries(parsed.data).map(([date_iso, payload]) => ({
+date_iso,
+payload
+}));
+if (rowsToUpsert.length > 0) {
+const { error } = await supabaseClient
+.from("calendar_days")
+.upsert(rowsToUpsert, { onConflict: "date_iso" });
+if (error) throw error;
+}
 alert("Import complete!");
 }catch(e){
+console.error(e);
 alert("Failed to import JSON.");
 }finally{
 importFile.value = "";
 }
 });
 
-// Auto-refresh data every 10 seconds for live updates
-setInterval(() => {
-loadData();
-}, 10000);
-
-// ===== Initial render & load =====
+// ===== Initial date setup =====
 selectedDate = new Date();
 selectedDate = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate());
 viewMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1);
-
-loadData();
 </script>
 </body>
 </html>
